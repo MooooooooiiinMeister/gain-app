@@ -4,17 +4,20 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method !== 'POST')
-    return res.status(405).json({error: 'POST required'});
+    return res.status(405).json({
+      error: 'POST required'
+    });
 
-  const {
-    GAIN_ACCESS_CODE: code,
-    TODOIST_TOKEN: token,
-    TODOIST_PROJECT_ID: project
-  } = process.env;
+  const code = process.env.GAIN_ACCESS_CODE;
+  const rawToken = process.env.TODOIST_TOKEN || '';
+  const token = rawToken.trim();
+  const project = (
+    process.env.TODOIST_PROJECT_ID || ''
+  ).trim();
 
-  if (!code || !token || !project || code.length < 24)
+  if (!code || !token || !project)
     return res.status(503).json({
-      error: 'Todoist noch nicht eingerichtet.'
+      error: 'Umgebungsvariablen fehlen.'
     });
 
   const hash = s =>
@@ -28,90 +31,46 @@ module.exports = async (req, res) => {
       error: 'Zugangscode falsch.'
     });
 
-  const items = req.body?.items;
-
-  if (!Array.isArray(items) || items.length > 100 ||
-      items.some(x => typeof x !== 'string' ||
-      !x.trim() || x.length > 150))
-    return res.status(400).json({
-      error: 'Ungültige Liste.'
-    });
-
   const headers = {
     Authorization: 'Bearer ' + token,
-    'Content-Type': 'application/json'
+    Accept: 'application/json'
   };
 
-  const norm = s => s.toLowerCase().trim()
-    .replace(/^\d+(?:[.,]\d+)?\s*(?:liter|ml|kg|g|packungen?|dosen?|gläser|scheiben|zehen?)?\s*/, '')
-    .replace(/\s+/g, ' ')
-    .replace(/bananen$/, 'banane')
-    .replace(/avocados$/, 'avocado');
-
-  let existing = new Set();
-  let added = 0;
-  let skipped = 0;
-
   try {
-    let cursor;
+    const projects = await fetch(
+      'https://api.todoist.com/api/v1/projects',
+      { headers }
+    );
 
-    do {
-      let url = new URL(
-        'https://api.todoist.com/api/v1/tasks'
-      );
-      url.searchParams.set('project_id', project);
+    const tasksUrl = new URL(
+      'https://api.todoist.com/api/v1/tasks'
+    );
 
-      if (cursor)
-        url.searchParams.set('cursor', cursor);
+    tasksUrl.searchParams.set(
+      'project_id', project
+    );
 
-      let r = await fetch(url, {headers});
-      if (!r.ok) throw new Error(
-  'Todoist GET: HTTP ' + r.status
-);
+    const tasks = await fetch(
+      tasksUrl, { headers }
+    );
 
-      let a = await r.json();
-
-      for (let t of a.results)
-        existing.add(norm(t.content));
-
-      cursor = a.next_cursor;
-    } while (cursor);
-
-    for (let item of items) {
-      let k = norm(item);
-
-      if (existing.has(k)) {
-        skipped++;
-        continue;
-      }
-
-      let r = await fetch(
-        'https://api.todoist.com/api/v1/tasks',
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            content: item,
-            project_id: project
-          })
-        }
-      );
-
-      if (!r.ok) throw new Error(
-  'Todoist POST: HTTP ' + r.status
-);
-
-      existing.add(k);
-      added++;
-    }
-
-    return res.json({added, skipped});
-
-  
-  } catch (err) {
     return res.status(502).json({
-      error: `${err.message}. ${added} Produkte hinzugefügt.`
+      error:
+        'DIAGNOSE | Token-Laenge: ' +
+        token.length +
+        ' | Leerzeichen entfernt: ' +
+        (rawToken !== token ? 'Ja' : 'Nein') +
+        ' | Bearer doppelt: ' +
+        (/^Bearer\s/i.test(token) ? 'Ja' : 'Nein') +
+        ' | Projekte: HTTP ' +
+        projects.status +
+        ' | Einkaufsliste: HTTP ' +
+        tasks.status
+    });
+
+  } catch {
+    return res.status(502).json({
+      error: 'DIAGNOSE: Verbindungsfehler'
     });
   }
 };
-  
