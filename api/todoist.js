@@ -65,7 +65,9 @@ module.exports = async (req, res) => {
         url.searchParams.set('cursor', cursor);
 
       let r = await fetch(url, {headers});
-      if (!r.ok) throw Error();
+      if (!r.ok) throw new Error(
+  'Todoist GET: HTTP ' + r.status
+);
 
       let a = await r.json();
 
@@ -95,7 +97,9 @@ module.exports = async (req, res) => {
         }
       );
 
-      if (!r.ok) throw Error();
+      if (!r.ok) throw new Error(
+  'Todoist POST: HTTP ' + r.status
+);
 
       existing.add(k);
       added++;
@@ -103,9 +107,11 @@ module.exports = async (req, res) => {
 
     return res.json({added, skipped});
 
-  } catch {
+  
+  } catch (err) {
     return res.status(502).json({
-      error: `Todoist-Fehler. ${added} Produkte bereits hinzugefügt. Erneut versuchen.`
+      error: `${err.message}. ${added} Produkte hinzugefügt.`
     });
   }
 };
+  
