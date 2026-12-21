@@ -1,2 +1,2 @@
-# gain-app
-GAIN. – Build your routine.
+# GAIN.
+Static PWA, Vercel preset Other, root ./, no build command. Upload contents of this folder to repository root, including api/todoist.js. Set server environment variables TODOIST_TOKEN, TODOIST_PROJECT_ID and GAIN_ACCESS_CODE (random secret at least 24 characters). Never commit secrets. Todoist endpoint uses a shared secret and best-effort duplicate matching; no concurrency lock. Local data stays on device. Recipe calories are estimates. Offline support after first successful online load. Native widgets are not included.
