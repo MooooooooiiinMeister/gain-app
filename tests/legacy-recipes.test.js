@@ -60,3 +60,12 @@ test('logging an existing recipe preserves history and its stable calorie mappin
   assert.deepEqual(d.weights,initial.weights);
   assert.equal(d.goal,2600);
 });
+
+test('all recipes omit the repetitive footer while keeping relevant preparation notes',()=>{
+  const a=app();
+  for(let i=0;i<16;i++){
+    a.run("go('Rezepte');sel="+i+";render()");
+    assert.doesNotMatch(a.view(),/Reis und Nudeln trocken gewogen\.|Nährwerte sind Näherungswerte\./);
+    assert.match(a.view(),/Zutaten zur Einkaufsliste/);
+  }
+});
