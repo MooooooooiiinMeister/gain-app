@@ -1,0 +1,90 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const script=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+const initial={meals:[{i:1,p:1,date:'2025-01-15'},{i:10,p:1,date:'2025-01-15'}],shop:[],weights:[{date:'2025-01-15',w:75.6}],goal:2600};
+function app() {
+  const elements={'#nav':{innerHTML:''},'#view':{innerHTML:''}};
+  const localStorage={gain:JSON.stringify(initial)};
+  const context=vm.createContext({document:{querySelector:s=>elements[s]??(elements[s]={innerHTML:'',textContent:''})},navigator:{},localStorage,console});
+  vm.runInContext(script,context);
+  return {run:source=>vm.runInContext(source,context),view:()=>elements['#view'].innerHTML,localStorage};
+}
+test('all old recipe indices and stored user data are kept',()=>{
+  const a=app();
+  assert.equal(a.run('R.length'),16);
+  assert.equal(a.run('R[0][1]'),'1.000-kcal-Shake');
+  assert.equal(a.run('R[1][1]'),'Pesto-Pasta');
+  assert.equal(a.run('R[10][1]'),'Grilled Cheese');
+  assert.deepEqual(JSON.parse(a.localStorage.gain),initial);
+  a.run("go('Rezepte');shopAdd"); 
+  assert.match(a.view(),/Cremige Hackfleisch-Pasta/);
+  assert.match(a.view(),/Erdnuss-Hähnchen-Curry/);
+});
+test('new five recipes display regular portion nutrition and portions without changing his history',()=>{
+  const a=app();
+  a.run("go('Rezepte');sel=11;render()");
+  assert.match(a.view(),/1430 kcal/);
+  assert.match(a.view(),/64 g Protein/);
+  assert.match(a.view(),/200 g Rinderhack/);
+  assert.match(a.view(),/6–8 Min/);
+  assert.doesNotMatch(a.view(),/Vegetarisches Hack/);
+  a.run("portion=2;render()");
+  assert.match(a.view(),/2860 kcal/);
+  assert.match(a.view(),/400 g Rinderhack/);
+});
+test('vegetarian portion-only shows meat-free ingredient set and does not offer meal logging',()=>{
+  const a=app();
+  a.run("go('Rezepte');sel=12;recipeMode='vegetarian';render()");
+  assert.match(a.view(),/150 g Naturtofu/);
+  assert.doesNotMatch(a.view(),/200 g Lachsfilet/);
+  assert.doesNotMatch(a.view(),/Gegessen – für mich eintragen/);
+  assert.match(a.view(),/Vegetarische Portion/);
+});
+test('Both shows shared ingredients plus both protein choices; adds exactly combined quantities',()=>{
+  const a=app();
+  a.run("go('Rezepte');sel=11;recipeMode='both';render()");
+  assert.match(a.view(),/250 g Nudeln/);
+  assert.match(a.view(),/200 g Rinderhack/);
+  assert.match(a.view(),/150 g Vegetarisches Hack/);
+  assert.match(a.view(),/175 ml Sahne/);
+  assert.match(a.view(),/1430 kcal/);
+  assert.match(a.view(),/Portionen je Person/);
+  assert.match(a.view(),/onclick="recipeMode='both';render\(\)"/);
+  a.run("shopAdd()");
+  assert.deepEqual(JSON.parse(a.localStorage.gain).shop.filter(x=>['nudeln','sahne','vegetarisches hack'].includes(x.key)).map(x=>[x.key,x.qty,x.unit]),[['nudeln',250,'g'],['sahne',175,'ml'],['vegetarisches hack',150,'g']]);
+});
+test('All five combined recipe lists match the agreed grocery quantities for regular portion and vegetarian portion',()=>{
+  const a=app();
+  for(let i=11;i<16;i++)a.run("go('Rezepte');sel="+i+";recipeMode='both';shopAdd()");
+  const map=Object.fromEntries(JSON.parse(a.localStorage.gain).shop.map(x=>[x.key,x.qty]));
+  assert.equal(map.nudeln,250);
+  assert.equal(map.reis,480);
+  assert.equal(map['rinderhack (ca. 20 % fett)'],400);
+  assert.equal(map['vegetarisches hack'],300);
+  assert.equal(map.naturtofu,300);
+  assert.equal(map.sahne,175);
+  assert.equal(map.gouda,100);
+  assert.equal(map.mozzarella,250);
+  assert.equal(map.gnocchi,500);
+  assert.equal(map['vegetarisches pesto'],85);
+  assert.equal(map['tortilla-wraps'],4);
+  assert.equal(map.avocado,175);
+  assert.equal(map.mayonnaise,50);
+  assert.equal(map.kokosmilch,250);
+  assert.equal(map.erdnussmus,65);
+  assert.equal(map.zwiebeln,2);
+  assert.equal(map['tk-gemüse'],500);
+});
+test('both mode logs only regular portion and retains existing historical data',()=>{
+  const a=app();
+  a.run("go('Rezepte');sel=11;recipeMode='both';add(sel,1)");
+  const d=JSON.parse(a.localStorage.gain);
+  assert.equal(d.meals.length,3);
+  assert.deepEqual(d.meals.slice(0,2),initial.meals);
+  assert.equal(d.meals[2].i,11);
+  assert.equal(d.meals[2].p,1);
+  assert.deepEqual(d.weights,initial.weights);
+  assert.equal(d.goal,2600);
+});
